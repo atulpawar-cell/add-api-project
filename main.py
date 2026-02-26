@@ -1,20 +1,33 @@
-from fastapi import FastAPI, Depends, HTTPException, Security
-from fastapi.security.api_key import APIKeyHeader
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 import os
+import secrets
 
-app = FastAPI(title="Addition API with API Key Auth")
+app = FastAPI(title="Addition API with Basic Auth")
 
-# ---- API KEY CONFIG ----
-API_KEY_NAME = "X-API-KEY"
-API_KEY = os.getenv("API_KEY", "my-secret-key")  # store in env in real usage
+# ---- BASIC AUTH CONFIG ----
+security = HTTPBasic()
 
-api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
+BASIC_AUTH_USERNAME = os.getenv("BASIC_AUTH_USERNAME", "admin")
+BASIC_AUTH_PASSWORD = os.getenv("BASIC_AUTH_PASSWORD", "password")
 
-def validate_api_key(api_key: str = Security(api_key_header)):
-    if api_key != API_KEY:
-        raise HTTPException(status_code=401, detail="Invalid or missing API Key")
-    return api_key
+def validate_basic_auth(credentials: HTTPBasicCredentials = Depends(security)):
+    correct_username = secrets.compare_digest(
+        credentials.username, BASIC_AUTH_USERNAME
+    )
+    correct_password = secrets.compare_digest(
+        credentials.password, BASIC_AUTH_PASSWORD
+    )
+
+    if not (correct_username and correct_password):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+    return credentials.username
 
 # ---- REQUEST MODEL ----
 class Numbers(BaseModel):
@@ -29,7 +42,7 @@ def health_check():
 @app.post("/add")
 def add_numbers(
     data: Numbers,
-    api_key: str = Depends(validate_api_key)
+    username: str = Depends(validate_basic_auth)
 ):
     return {
         "num1": data.num1,
